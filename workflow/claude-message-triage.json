@@ -1,0 +1,444 @@
+{
+  "name": "Claude message triage (Anthropic API)",
+  "nodes": [
+    {
+      "parameters": {},
+      "id": "node-1",
+      "name": "Run manually",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        200
+      ]
+    },
+    {
+      "parameters": {
+        "inputSource": "passthrough"
+      },
+      "id": "node-2",
+      "name": "When called by another workflow",
+      "type": "n8n-nodes-base.executeWorkflowTrigger",
+      "typeVersion": 1.1,
+      "position": [
+        0,
+        420
+      ]
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "// Three example items so the workflow can be tried right after import.\n// In your own workflow, each item just needs a \"text\" field (and optionally \"id\").\nreturn [\n  { json: { id: 'msg-1', text: 'Hi, I was charged twice for my March invoice. Can you refund the duplicate? This is the second time.' } },\n  { json: { id: 'msg-2', text: 'Your API returns 500 errors since this morning and our checkout is down. Please help ASAP.' } },\n  { json: { id: 'msg-3', text: 'Hallo, bieten Sie auch Rabatte für Jahresabos an? Wir sind ein Team von 12 Personen.' } },\n];"
+      },
+      "id": "node-3",
+      "name": "Sample messages",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        220,
+        200
+      ]
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "// Settings for the Claude call. In n8n this runs inside the \"Config\" Code node,\n// so changing the model, prompt or retry policy means editing one node.\n\nconst DEFAULT_CONFIG = {\n  apiUrl: 'https://api.anthropic.com/v1/messages',\n  // Any current Claude model id works here. Opus 5.5 is the most capable;\n  // claude-haiku-5-5 is far cheaper for high-volume, simple extraction.\n  model: 'claude-opus-5-5',\n  maxTokens: 4096,\n  // Opus 5.5 always thinks; effort controls how much. \"low\" suits extraction.\n  effort: 'low',\n  // Server-side fallback: if a safety classifier declines, the API re-runs the\n  // request on a fallback model inside the same call.\n  useFallbacks: true,\n  // Retry policy for 429 / 5xx / 529 / network errors and timeouts.\n  maxAttempts: 4,\n  baseDelaySeconds: 2,\n  maxDelaySeconds: 60,\n  systemPrompt: [\n    'You triage inbound customer messages for a small business.',\n    'Read the message and return the fields described by the JSON schema.',\n    'summary: one sentence, neutral, no quotes from the customer.',\n    'reply_draft: a short, polite first reply in the language of the message.',\n    'If the message is not a customer request, use category \"other\".',\n  ].join(' '),\n  // The shape every reply must have. Claude's structured outputs feature\n  // constrains the reply to this schema, and parseReply.js checks it again.\n  outputSchema: {\n    type: 'object',\n    properties: {\n      category: { type: 'string', enum: ['billing', 'technical', 'sales', 'other'] },\n      urgency: { type: 'string', enum: ['low', 'medium', 'high'] },\n      sentiment: { type: 'string', enum: ['negative', 'neutral', 'positive'] },\n      language: { type: 'string' },\n      summary: { type: 'string' },\n      reply_draft: { type: 'string' },\n    },\n    required: ['category', 'urgency', 'sentiment', 'language', 'summary', 'reply_draft'],\n    additionalProperties: false,\n  },\n};\n\nfunction makeContext(input, overrides) {\n  const config = Object.assign({}, DEFAULT_CONFIG, overrides || {});\n  return { input: input, config: config };\n}\n\n// ---- n8n entry point ----\nreturn { json: makeContext($json, {\n  // Change settings here, e.g. model: 'claude-haiku-5-5', maxAttempts: 5\n}) };"
+      },
+      "id": "node-4",
+      "name": "Config",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        440,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "// Turns one workflow item into a Claude Messages API request body.\n// Runs in the \"Build request\" Code node.\n\nfunction buildRequest(ctx) {\n  const cfg = ctx.config;\n  const text = ctx.input && typeof ctx.input.text === 'string' ? ctx.input.text.trim() : '';\n  if (!text) {\n    throw new Error('Input item has no \"text\" field to send to Claude');\n  }\n\n  const request = {\n    model: cfg.model,\n    max_tokens: cfg.maxTokens,\n    system: cfg.systemPrompt,\n    messages: [\n      {\n        role: 'user',\n        content: 'Customer message:\\n<message>\\n' + text + '\\n</message>',\n      },\n    ],\n    output_config: {\n      effort: cfg.effort,\n      format: { type: 'json_schema', schema: cfg.outputSchema },\n    },\n  };\n  if (cfg.useFallbacks) {\n    request.fallbacks = 'default';\n  }\n\n  return Object.assign({}, ctx, { request: request, attempt: 0 });\n}\n\n// Called each time the loop goes round: bumps the attempt counter.\nfunction prepareAttempt(ctx) {\n  return Object.assign({}, ctx, { attempt: (ctx.attempt || 0) + 1 });\n}\n\n// ---- n8n entry point ----\nreturn { json: buildRequest($json) };"
+      },
+      "id": "node-5",
+      "name": "Build request",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        660,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "// Turns one workflow item into a Claude Messages API request body.\n// Runs in the \"Build request\" Code node.\n\nfunction buildRequest(ctx) {\n  const cfg = ctx.config;\n  const text = ctx.input && typeof ctx.input.text === 'string' ? ctx.input.text.trim() : '';\n  if (!text) {\n    throw new Error('Input item has no \"text\" field to send to Claude');\n  }\n\n  const request = {\n    model: cfg.model,\n    max_tokens: cfg.maxTokens,\n    system: cfg.systemPrompt,\n    messages: [\n      {\n        role: 'user',\n        content: 'Customer message:\\n<message>\\n' + text + '\\n</message>',\n      },\n    ],\n    output_config: {\n      effort: cfg.effort,\n      format: { type: 'json_schema', schema: cfg.outputSchema },\n    },\n  };\n  if (cfg.useFallbacks) {\n    request.fallbacks = 'default';\n  }\n\n  return Object.assign({}, ctx, { request: request, attempt: 0 });\n}\n\n// Called each time the loop goes round: bumps the attempt counter.\nfunction prepareAttempt(ctx) {\n  return Object.assign({}, ctx, { attempt: (ctx.attempt || 0) + 1 });\n}\n\n// ---- n8n entry point ----\nreturn { json: prepareAttempt($json) };"
+      },
+      "id": "node-6",
+      "name": "Prepare attempt",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        880,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $json.config.apiUrl }}",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "anthropic-version",
+              "value": "2026-10-21"
+            },
+            {
+              "name": "anthropic-beta",
+              "value": "server-side-fallback-2026-07-01"
+            },
+            {
+              "name": "content-type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json.request) }}",
+        "options": {
+          "response": {
+            "response": {
+              "fullResponse": true,
+              "neverError": true
+            }
+          },
+          "timeout": 120000
+        }
+      },
+      "id": "node-7",
+      "name": "Call Claude API",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1100,
+        300
+      ],
+      "onError": "continueErrorOutput",
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "REPLACE_ME",
+          "name": "Anthropic API key"
+        }
+      },
+      "notes": "Credential: Header Auth with Name = x-api-key and Value = your Anthropic API key. Timeout 120 s. Network errors and timeouts leave by the error output and are retried too."
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "// Decides what to do with one HTTP result: success (with clean fields),\n// retry (with a wait time), or fail (with a readable reason).\n// Runs in the \"Check response\" Code node, right after the HTTP Request node.\n\nconst RETRYABLE_STATUS = [408, 409, 429, 500, 502, 503, 504, 529];\n\nfunction backoffSeconds(attempt, cfg, retryAfterHeader, random) {\n  const rnd = typeof random === 'function' ? random : Math.random;\n  const exp = cfg.baseDelaySeconds * Math.pow(2, Math.max(0, attempt - 1));\n  const jittered = exp * (0.5 + rnd() / 2); // between 50% and 100% of exp\n  let wait = Math.min(cfg.maxDelaySeconds, jittered);\n  const retryAfter = Number(retryAfterHeader);\n  if (Number.isFinite(retryAfter) && retryAfter > 0) {\n    // The API says when to come back; never wait less than that.\n    wait = Math.max(wait, Math.min(retryAfter, cfg.maxDelaySeconds));\n  }\n  return Math.round(wait * 10) / 10;\n}\n\nfunction header(headers, name) {\n  if (!headers) return undefined;\n  const key = Object.keys(headers).find(function (k) { return k.toLowerCase() === name; });\n  return key ? headers[key] : undefined;\n}\n\nfunction parseBody(body) {\n  if (body && typeof body === 'object') return body;\n  if (typeof body === 'string' && body.length) {\n    try { return JSON.parse(body); } catch (e) { return { raw: body }; }\n  }\n  return {};\n}\n\n// Checks the parsed reply against the schema's required fields and enums.\nfunction validateFields(fields, schema) {\n  const problems = [];\n  if (!fields || typeof fields !== 'object' || Array.isArray(fields)) {\n    return ['reply is not a JSON object'];\n  }\n  (schema.required || []).forEach(function (name) {\n    const value = fields[name];\n    if (value === undefined || value === null || value === '') problems.push('missing ' + name);\n  });\n  Object.keys(schema.properties || {}).forEach(function (name) {\n    const allowed = schema.properties[name].enum;\n    if (allowed && fields[name] !== undefined && allowed.indexOf(fields[name]) === -1) {\n      problems.push(name + ' has unexpected value \"' + fields[name] + '\"');\n    }\n  });\n  return problems;\n}\n\nfunction fail(ctx, type, message, extra) {\n  return Object.assign({\n    outcome: 'fail',\n    ok: false,\n    error_type: type,\n    error_message: message,\n    attempts: ctx.attempt,\n    input: ctx.input,\n  }, extra || {});\n}\n\n// http is what the HTTP Request node produced for this item:\n//  - normal output (full response, never error): { statusCode, headers, body }\n//  - error output (timeout, DNS, connection reset): { error: { message, code } }\nfunction handleResponse(ctx, http, random) {\n  const cfg = ctx.config;\n  const canRetry = ctx.attempt < cfg.maxAttempts;\n\n  // 1. Network error or timeout: the request never got an HTTP status.\n  if (http && http.error && http.statusCode === undefined) {\n    const msg = typeof http.error === 'string' ? http.error : (http.error.message || 'network error');\n    if (canRetry) {\n      return Object.assign({}, ctx, {\n        outcome: 'retry',\n        waitSeconds: backoffSeconds(ctx.attempt, cfg, undefined, random),\n        last_error: 'network: ' + msg,\n      });\n    }\n    return fail(ctx, 'network', msg);\n  }\n\n  const status = Number(http.statusCode);\n  const body = parseBody(http.body);\n\n  // 2. Rate limits, overload and server errors: retry with backoff.\n  if (RETRYABLE_STATUS.indexOf(status) !== -1) {\n    const apiMsg = body.error && body.error.message ? body.error.message : 'HTTP ' + status;\n    if (canRetry) {\n      return Object.assign({}, ctx, {\n        outcome: 'retry',\n        waitSeconds: backoffSeconds(ctx.attempt, cfg, header(http.headers, 'retry-after'), random),\n        last_error: status + ': ' + apiMsg,\n      });\n    }\n    const type = status === 429 ? 'rate_limited' : status === 529 ? 'overloaded' : 'server_error';\n    return fail(ctx, type, apiMsg, { status: status });\n  }\n\n  // 3. Anything else that isn't 200 is a request problem (bad key, bad model\n  //    id, bad body). Retrying won't help, so fail with the API's own message.\n  if (status !== 200) {\n    const apiMsg = body.error && body.error.message ? body.error.message : 'HTTP ' + status;\n    const apiType = body.error && body.error.type ? body.error.type : 'http_' + status;\n    return fail(ctx, apiType, apiMsg, { status: status });\n  }\n\n  // 4. A 200 can still be unusable: a refusal, or output cut off at max_tokens.\n  if (body.stop_reason === 'refusal') {\n    const cat = body.stop_details && body.stop_details.category ? body.stop_details.category : 'unspecified';\n    return fail(ctx, 'refusal', 'Claude declined this request (category: ' + cat + ')', { status: status });\n  }\n  if (body.stop_reason === 'max_tokens') {\n    return fail(ctx, 'truncated', 'Reply hit max_tokens; raise maxTokens in Config', { status: status });\n  }\n\n  const text = (body.content || [])\n    .filter(function (b) { return b.type === 'text'; })\n    .map(function (b) { return b.text; })\n    .join('')\n    .trim();\n\n  let fields;\n  try {\n    fields = JSON.parse(text);\n  } catch (e) {\n    return fail(ctx, 'invalid_output', 'Reply was not valid JSON', { status: status, raw_reply: text.slice(0, 500) });\n  }\n  const problems = validateFields(fields, cfg.outputSchema);\n  if (problems.length) {\n    return fail(ctx, 'invalid_output', problems.join('; '), { status: status, raw_reply: text.slice(0, 500) });\n  }\n\n  return Object.assign({\n    outcome: 'success',\n    ok: true,\n  }, fields, {\n    id: ctx.input && ctx.input.id !== undefined ? ctx.input.id : null,\n    model: body.model,\n    input_tokens: body.usage ? body.usage.input_tokens : null,\n    output_tokens: body.usage ? body.usage.output_tokens : null,\n    attempts: ctx.attempt,\n  });\n}\n\n// ---- n8n entry point ----\n// $json is the HTTP result; the context (attempt count, config) comes from the\n// matching item of the last \"Prepare attempt\" run.\nconst ctx = $('Prepare attempt').item.json;\nreturn { json: handleResponse(ctx, $json) };"
+      },
+      "id": "node-8",
+      "name": "Check response",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1320,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "rules": {
+          "values": [
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "id": "c-success",
+                    "leftValue": "={{ $json.outcome }}",
+                    "rightValue": "success",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "success"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "id": "c-retry",
+                    "leftValue": "={{ $json.outcome }}",
+                    "rightValue": "retry",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "retry"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "id": "c-fail",
+                    "leftValue": "={{ $json.outcome }}",
+                    "rightValue": "fail",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "fail"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "node-9",
+      "name": "Route",
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3.2,
+      "position": [
+        1540,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "amount": "={{ $json.waitSeconds }}",
+        "unit": "seconds"
+      },
+      "id": "node-10",
+      "name": "Wait (backoff)",
+      "type": "n8n-nodes-base.wait",
+      "typeVersion": 1.1,
+      "position": [
+        1760,
+        520
+      ],
+      "webhookId": "claude-backoff-wait"
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "// Clean fields for the next nodes in your workflow.\nconst { outcome, ...fields } = $json;\nreturn { json: fields };"
+      },
+      "id": "node-11",
+      "name": "Result",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1760,
+        120
+      ]
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "// Every failure ends here with a readable reason instead of failing silently.\n// error_type is one of: network, rate_limited, overloaded, server_error, refusal, truncated,\n// invalid_output, or the API error type (e.g. authentication_error).\nconst { outcome, ...failure } = $json;\nconsole.error('Claude call failed', JSON.stringify(failure));\nreturn { json: failure };"
+      },
+      "id": "node-12",
+      "name": "Failure",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1760,
+        720
+      ]
+    },
+    {
+      "parameters": {},
+      "id": "node-13",
+      "name": "Alert (connect Slack or email here)",
+      "type": "n8n-nodes-base.noOp",
+      "typeVersion": 1,
+      "position": [
+        1980,
+        720
+      ],
+      "notes": "Replace with a Slack, email or Telegram node to be told when a call fails."
+    }
+  ],
+  "connections": {
+    "Run manually": {
+      "main": [
+        [
+          {
+            "node": "Sample messages",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Sample messages": {
+      "main": [
+        [
+          {
+            "node": "Config",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "When called by another workflow": {
+      "main": [
+        [
+          {
+            "node": "Config",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Config": {
+      "main": [
+        [
+          {
+            "node": "Build request",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build request": {
+      "main": [
+        [
+          {
+            "node": "Prepare attempt",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prepare attempt": {
+      "main": [
+        [
+          {
+            "node": "Call Claude API",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Call Claude API": {
+      "main": [
+        [
+          {
+            "node": "Check response",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Check response",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Check response": {
+      "main": [
+        [
+          {
+            "node": "Route",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Route": {
+      "main": [
+        [
+          {
+            "node": "Result",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Wait (backoff)",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Failure",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Wait (backoff)": {
+      "main": [
+        [
+          {
+            "node": "Prepare attempt",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Failure": {
+      "main": [
+        [
+          {
+            "node": "Alert (connect Slack or email here)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "pinData": {}
+}

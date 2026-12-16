@@ -1,0 +1,11 @@
+{
+  "name": "n8n-claude-integration",
+  "version": "1.0.0",
+  "description": "Importable n8n workflow that calls the Anthropic Messages API with structured outputs, retries and an error branch",
+  "private": true,
+  "scripts": {
+    "test": "node --test test/*.test.js",
+    "build": "node scripts/build-workflow.js"
+  },
+  "license": "MIT"
+}

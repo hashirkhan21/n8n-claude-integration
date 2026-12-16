@@ -1,0 +1,82 @@
+{
+  "name": "Example: call Claude triage from an existing workflow",
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "pinData": {},
+  "nodes": [
+    {
+      "parameters": {},
+      "id": "p1",
+      "name": "Start",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "return [{json:{id:'t-100',text:'Hi, I was charged twice this month.'}},{json:{id:'t-101',text:'Our checkout shows 500 errors.'}},{json:{id:'t-102',text:'Bieten Sie Rabatte für Jahresabos?'}}];"
+      },
+      "id": "p2",
+      "name": "Existing data",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        200,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "source": "database",
+        "workflowId": {
+          "__rl": true,
+          "value": "PASTE_TRIAGE_WORKFLOW_ID",
+          "mode": "id"
+        },
+        "mode": "each",
+        "options": {
+          "waitForSubWorkflow": true
+        }
+      },
+      "id": "p3",
+      "name": "Ask Claude",
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.2,
+      "position": [
+        400,
+        0
+      ],
+      "notes": "Run once for each item, so every item comes back with its own result even when some are retried."
+    }
+  ],
+  "connections": {
+    "Start": {
+      "main": [
+        [
+          {
+            "node": "Existing data",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Existing data": {
+      "main": [
+        [
+          {
+            "node": "Ask Claude",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  }
+}
