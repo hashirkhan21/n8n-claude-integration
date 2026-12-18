@@ -51,6 +51,16 @@ All settings are at the top of the **Config** Code node:
 | `maxAttempts`, `baseDelaySeconds`, `maxDelaySeconds` | 4, 2, 60 | Retry policy. |
 | `useFallbacks` | true | Sends `fallbacks: "default"`, so a safety decline is retried on a fallback model inside the same call. |
 
+The Config node checks these settings before anything is sent. A misspelled setting name (`maxAttempt` instead of `maxAttempts`), an unknown `effort` level, a non-https `apiUrl`, a base delay longer than the max delay, or an output schema that requires a field it never defines stops the run with one error that lists every problem, for example:
+
+```
+Invalid Config node settings:
+- unknown setting "maxAttempt" (check the spelling; valid settings: apiUrl, model, ...)
+- effort must be one of low, medium, high, xhigh, max
+```
+
+Plain `http` is accepted only for `localhost` or `127.0.0.1`, so the local mock still works.
+
 ## Output
 
 Success (from **Result**):
@@ -77,13 +87,14 @@ Failure (from **Failure**): `{"ok": false, "error_type": "...", "error_message":
 
 ## How it was tested, and what wasn't
 
-- **Unit tests** (`npm test`, Node 18+): 14 tests on the request builder and the response handler, covering success, 429 with `retry-after`, 529 backoff, timeouts, retry exhaustion, a bad key, refusal, truncation, invalid JSON, a wrong enum value and a string body.
+- **Unit tests** (`npm test`, Node 18+): 21 tests. 14 cover the request builder and the response handler (success, 429 with `retry-after`, 529 backoff, timeouts, retry exhaustion, a bad key, refusal, truncation, invalid JSON, a wrong enum value and a string body), and 7 cover the settings check (typos, bad values, http vs https, schema mistakes).
 - **Inside a real n8n** (self-hosted n8n 2.50.14, run from the CLI) against `scripts/mock-anthropic.js`, a local stand-in for the Messages API that also checks the headers and body the workflow sends. Results are in `samples/n8n-test-runs.md`:
   1. a 429 and two 529s that recover on retry (all three items succeed, attempts 2, 3 and 1),
   2. the API overloaded on every call (all items end in Failure after 4 attempts),
   3. the API unreachable (network errors, retried, then Failure),
   4. called from a parent workflow with Execute Workflow, once per item.
 - `scripts/run-in-n8n.sh` repeats run 1 in a throwaway n8n.
+- After adding the settings check, I re-ran run 1 in n8n 2.50.14 (same result), and a run with a misspelled setting and a bad `effort` stopped at the Config node before any API call. The exact error text is covered by the unit tests; I didn't capture it from the n8n run.
 
 **Not tested:** calls to the live Anthropic API (no key was used, so nothing here was billed), n8n Cloud, and n8n 1.x. The node versions used (HTTP Request 4.2, Code 2, Switch 3.2, Wait 1.1) exist in recent n8n 1.x releases too, but I only ran it on 2.50.14.
 
