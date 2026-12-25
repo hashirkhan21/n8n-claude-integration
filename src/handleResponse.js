@@ -4,13 +4,24 @@
 
 const RETRYABLE_STATUS = [408, 409, 429, 500, 502, 503, 504, 529];
 
+// Retry-After is either a number of seconds ("30") or an HTTP date
+// ("Wed, 21 Oct 2026 07:28:00 GMT"); returns seconds from now, or 0 if it can't be read.
+function retryAfterSeconds(value, now) {
+  if (value === undefined || value === null || String(value).trim() === '') return 0;
+  const seconds = Number(value);
+  if (Number.isFinite(seconds)) return Math.max(0, seconds);
+  const at = Date.parse(String(value));
+  if (!Number.isFinite(at)) return 0;
+  return Math.max(0, (at - (now === undefined ? Date.now() : now)) / 1000);
+}
+
 function backoffSeconds(attempt, cfg, retryAfterHeader, random) {
   const rnd = typeof random === 'function' ? random : Math.random;
   const exp = cfg.baseDelaySeconds * Math.pow(2, Math.max(0, attempt - 1));
   const jittered = exp * (0.5 + rnd() / 2); // between 50% and 100% of exp
   let wait = Math.min(cfg.maxDelaySeconds, jittered);
-  const retryAfter = Number(retryAfterHeader);
-  if (Number.isFinite(retryAfter) && retryAfter > 0) {
+  const retryAfter = retryAfterSeconds(retryAfterHeader);
+  if (retryAfter > 0) {
     // The API says when to come back; never wait less than that.
     wait = Math.max(wait, Math.min(retryAfter, cfg.maxDelaySeconds));
   }
@@ -145,5 +156,5 @@ function handleResponse(ctx, http, random) {
 }
 
 // @export-start
-module.exports = { handleResponse, backoffSeconds, validateFields, RETRYABLE_STATUS };
+module.exports = { handleResponse, backoffSeconds, retryAfterSeconds, validateFields, RETRYABLE_STATUS };
 // @export-end

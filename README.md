@@ -90,7 +90,7 @@ Failure (from **Failure**): `{"ok": false, "error_type": "...", "error_message":
 
 ## How it was tested, and what wasn't
 
-- **Unit tests** (`npm test`, Node 18+): 23 tests. 16 cover the request builder and the response handler (success, an over-long message, a stray `</message>` tag, 429 with `retry-after`, 529 backoff, timeouts, retry exhaustion, a bad key, refusal, truncation, invalid JSON, a wrong enum value and a string body), and 7 cover the settings check (typos, bad values, http vs https, schema mistakes).
+- **Unit tests** (`npm test`, Node 18+): 24 tests. 17 cover the request builder and the response handler (success, an over-long message, a stray `</message>` tag, 429 with `retry-after` (seconds or an HTTP date), 529 backoff, timeouts, retry exhaustion, a bad key, refusal, truncation, invalid JSON, a wrong enum value and a string body), and 7 cover the settings check (typos, bad values, http vs https, schema mistakes).
 - **Inside a real n8n** (self-hosted n8n 2.50.14, run from the CLI) against `scripts/mock-anthropic.js`, a local stand-in for the Messages API that also checks the headers and body the workflow sends. Results are in `samples/n8n-test-runs.md`:
   1. a 429 and two 529s that recover on retry (all three items succeed, attempts 2, 3 and 1),
   2. the API overloaded on every call (all items end in Failure after 4 attempts),

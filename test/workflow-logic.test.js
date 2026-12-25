@@ -3,7 +3,7 @@ const assert = require('node:assert/strict');
 
 const { makeContext, DEFAULT_CONFIG } = require('../src/config');
 const { buildRequest, prepareAttempt } = require('../src/buildRequest');
-const { handleResponse, backoffSeconds } = require('../src/handleResponse');
+const { handleResponse, backoffSeconds, retryAfterSeconds } = require('../src/handleResponse');
 
 const fixed = () => 1; // jitter off: wait = full exponential delay
 
@@ -148,4 +148,12 @@ test('a closing tag in the message cannot end the message block early', () => {
 test('an over-long message stops with a clear error', () => {
   assert.throws(() => buildRequest(makeContext({ text: 'x'.repeat(30) }, { maxInputChars: 20 })),
     /30 characters; the limit is 20 \(maxInputChars in Config\)/);
+});
+
+test('Retry-After is read as seconds or as an HTTP date', () => {
+  const now = Date.parse('2026-12-25T09:00:00Z');
+  assert.equal(retryAfterSeconds('30', now), 30);
+  assert.equal(retryAfterSeconds('Fri, 25 Dec 2026 09:00:45 GMT', now), 45);
+  assert.equal(retryAfterSeconds('Fri, 25 Dec 2026 08:59:00 GMT', now), 0); // already passed
+  for (const bad of [undefined, '', 'soon', '-5']) assert.equal(retryAfterSeconds(bad, now), 0, String(bad));
 });
