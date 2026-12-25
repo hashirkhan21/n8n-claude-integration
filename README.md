@@ -1,5 +1,7 @@
 # Claude (Anthropic API) inside an n8n workflow
 
+[![tests](https://github.com/hashirkhan21/n8n-claude-integration/actions/workflows/tests.yml/badge.svg)](https://github.com/hashirkhan21/n8n-claude-integration/actions/workflows/tests.yml)
+
 An importable n8n workflow that sends workflow data to Claude through the Anthropic Messages API, gets back **clean, validated fields** your next nodes can use, and stays reliable when the API is slow, rate-limited or overloaded.
 
 The example task is triaging customer messages (category, urgency, sentiment, language, one-line summary, draft reply), but the prompt and the output fields live in one node and can be swapped for any task.
