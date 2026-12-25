@@ -157,3 +157,9 @@ test('Retry-After is read as seconds or as an HTTP date', () => {
   assert.equal(retryAfterSeconds('Fri, 25 Dec 2026 08:59:00 GMT', now), 0); // already passed
   for (const bad of [undefined, '', 'soon', '-5']) assert.equal(retryAfterSeconds(bad, now), 0, String(bad));
 });
+
+test('the input limit counts characters, so emoji are not counted twice', () => {
+  assert.doesNotThrow(() => buildRequest(makeContext({ text: '😀'.repeat(20) }, { maxInputChars: 20 })));
+  assert.throws(() => buildRequest(makeContext({ text: '😀'.repeat(21) }, { maxInputChars: 20 })),
+    /21 characters; the limit is 20/);
+});

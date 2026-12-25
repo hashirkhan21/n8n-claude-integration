@@ -7,8 +7,9 @@ function buildRequest(ctx) {
   if (!text) {
     throw new Error('Input item has no "text" field to send to Claude');
   }
-  if (text.length > cfg.maxInputChars) {
-    throw new Error('Input text is ' + text.length + ' characters; the limit is ' + cfg.maxInputChars +
+  const chars = Array.from(text).length; // characters, so an emoji counts once, not twice
+  if (chars > cfg.maxInputChars) {
+    throw new Error('Input text is ' + chars + ' characters; the limit is ' + cfg.maxInputChars +
       ' (maxInputChars in Config)');
   }
   // The message sits between <message> tags; a closing tag inside it can't end the block early.
