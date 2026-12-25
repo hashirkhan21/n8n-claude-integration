@@ -49,6 +49,7 @@ All settings are at the top of the **Config** Code node:
 | `model` | `claude-opus-5-5` | Any current model id, e.g. `claude-haiku-5-5` for high-volume, low-cost extraction. |
 | `effort` | `low` | How much Claude thinks before answering. Raise it for harder tasks. |
 | `maxTokens` | 4096 | Raise if replies get cut off (`error_type: truncated`). |
+| `maxInputChars` | 20000 | Longest customer message sent. A longer one stops with a clear error instead of a large, costly request. |
 | `systemPrompt`, `outputSchema` | triage example | The task and the fields you get back. |
 | `maxAttempts`, `baseDelaySeconds`, `maxDelaySeconds` | 4, 2, 60 | Retry policy. |
 | `useFallbacks` | true | Sends `fallbacks: "default"`, so a safety decline is retried on a fallback model inside the same call. |

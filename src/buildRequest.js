@@ -7,6 +7,12 @@ function buildRequest(ctx) {
   if (!text) {
     throw new Error('Input item has no "text" field to send to Claude');
   }
+  if (text.length > cfg.maxInputChars) {
+    throw new Error('Input text is ' + text.length + ' characters; the limit is ' + cfg.maxInputChars +
+      ' (maxInputChars in Config)');
+  }
+  // The message sits between <message> tags; a closing tag inside it can't end the block early.
+  const safe = text.replace(/<\/message>/gi, '</ message>');
 
   const request = {
     model: cfg.model,
@@ -15,7 +21,7 @@ function buildRequest(ctx) {
     messages: [
       {
         role: 'user',
-        content: 'Customer message:\n<message>\n' + text + '\n</message>',
+        content: 'Customer message:\n<message>\n' + safe + '\n</message>',
       },
     ],
     output_config: {

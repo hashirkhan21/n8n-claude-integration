@@ -7,6 +7,9 @@ const DEFAULT_CONFIG = {
   // claude-haiku-5-5 is far cheaper for high-volume, simple extraction.
   model: 'claude-opus-5-5',
   maxTokens: 4096,
+  // Longest customer message sent; a longer one fails with a clear error instead of
+  // a large, costly request. About 4 characters per token.
+  maxInputChars: 20000,
   // Opus 5.5 always thinks; effort controls how much. "low" suits extraction.
   effort: 'low',
   // Server-side fallback: if a safety classifier declines, the API re-runs the
@@ -71,6 +74,9 @@ function validateConfig(config) {
   }
   if (!isPositiveInt(config.maxTokens) || config.maxTokens > 128000) {
     problems.push('maxTokens must be a whole number from 1 to 128000');
+  }
+  if (!isPositiveInt(config.maxInputChars) || config.maxInputChars > 500000) {
+    problems.push('maxInputChars must be a whole number from 1 to 500000');
   }
   if (!EFFORT_LEVELS.includes(config.effort)) {
     problems.push('effort must be one of ' + EFFORT_LEVELS.join(', '));
